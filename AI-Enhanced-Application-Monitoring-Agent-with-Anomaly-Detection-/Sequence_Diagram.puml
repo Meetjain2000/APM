@@ -1,0 +1,546 @@
+@startuml Sequence Diagram - AI-Enhanced APM System
+
+title Sequence Diagram - AI-Enhanced Application Performance Monitoring System
+
+skinparam sequenceMessageAlign center
+skinparam defaultFontSize 11
+
+' ==========================================
+' Scenario 1: Agent Initialization
+' ==========================================
+@startuml Agent_Initialization
+title Agent Initialization Sequence
+
+participant "JVM" as JVM
+participant "BasicAgent" as Agent
+participant "Config" as Config
+participant "AsyncExporter" as Exporter
+participant "Byte Buddy" as ByteBuddy
+participant "Instrumentation" as Inst
+
+JVM -> Agent: premain(agentArgs, inst)
+activate Agent
+
+Agent -> Config: loadFromAgentArgs(agentArgs)
+activate Config
+Config -> Config: parseKv(agentArgs)
+Config -> Config: Set MIN_DURATION, MAX_DEPTH, SAMPLING, etc.
+deactivate Config
+
+Agent -> Exporter: startIfNeeded()
+activate Exporter
+Exporter -> Exporter: Check if LOG_FILE is set
+Exporter -> Exporter: Start background thread
+Exporter -> Exporter: Register shutdown hook
+deactivate Exporter
+
+Agent -> Agent: loadPackages(packagesPath)
+Agent -> ByteBuddy: Create AgentBuilder
+activate ByteBuddy
+ByteBuddy -> ByteBuddy: Configure package matchers
+ByteBuddy -> ByteBuddy: Ignore system classes
+ByteBuddy -> Inst: installOn(inst)
+activate Inst
+Inst -> Inst: Register transformation rules
+deactivate Inst
+deactivate ByteBuddy
+
+Agent -> JVM: Agent ready
+deactivate Agent
+
+note right of Exporter
+  Background thread starts
+  and waits for records
+end note
+
+@enduml
+
+' ==========================================
+' Scenario 2: Method Execution Capture
+' ==========================================
+@startuml Method_Execution
+title Method Execution Capture Sequence
+
+participant "Java Application" as App
+participant "MethodAdvice" as Advice
+participant "Config" as Config
+participant "CallContext" as Context
+participant "FunctionCallRecord" as Record
+participant "FunctionLogger" as Logger
+participant "AsyncExporter" as Exporter
+participant "Log File" as LogFile
+
+== Method Entry ==
+App -> Advice: Method Call (Intercepted)
+activate Advice
+
+Advice -> Config: shouldSample()
+activate Config
+Config --> Advice: true/false
+deactivate Config
+
+alt Sampling = false
+    Advice --> App: Skip (return -1)
+    deactivate Advice
+else Sampling = true
+    Advice -> Context: getDepth()
+    activate Context
+    Context --> Advice: depth
+    deactivate Context
+    
+    Advice -> Config: MAX_DEPTH
+    activate Config
+    Config --> Advice: maxDepth value
+    deactivate Config
+    
+    alt Depth >= MAX_DEPTH
+        Advice -> Logger: incrementMaxDepthCounter()
+        activate Logger
+        Logger -> Logger: Update counter
+        deactivate Logger
+        Advice --> App: Skip (return -1)
+        deactivate Advice
+    else Depth < MAX_DEPTH
+        Advice -> Context: enter(functionName)
+        activate Context
+        Context -> Context: Get thread-local stack
+        Context -> Context: Get parent callId from stack
+        Context -> Record: new FunctionCallRecord(...)
+        activate Record
+        Record -> Record: Generate callId (AtomicLong)
+        Record -> Record: Record startNanos, startEpochMs
+        Record --> Context: record
+        deactivate Record
+        Context -> Context: Push record to stack
+        Context --> Advice: callId
+        deactivate Context
+        Advice --> App: callId
+        deactivate Advice
+        
+        == Method Execution ==
+        App -> App: Execute method body
+        note right of App
+          Actual application code
+          executes here
+        end note
+        
+        == Method Exit ==
+        App -> Advice: Method Exit (with/without exception)
+        activate Advice
+        
+        alt callId == -1
+            Advice --> App: Skip processing
+            deactivate Advice
+        else callId != -1
+            Advice -> Context: exit(throwable)
+            activate Context
+            Context -> Context: Pop record from stack
+            Context -> Record: markCompletion(throwable)
+            activate Record
+            Record -> Record: Calculate durationMs
+            alt Exception thrown
+                Record -> Record: Set exceptionThrown = true
+                Record -> Record: Set exceptionType, exceptionMessage
+            else No exception
+                Record -> Record: Set exceptionThrown = false
+            end
+            Record --> Context: completed record
+            deactivate Record
+            Context -> Logger: log(record)
+            activate Logger
+            Context --> Advice: done
+            deactivate Context
+            
+            Logger -> Config: MIN_FUNCTION_COLLECTION_DURATION_MS
+            activate Config
+            Config --> Logger: minDuration
+            deactivate Config
+            
+            alt durationMs < minDuration
+                Logger -> Logger: incrementShortCallCounter()
+                Logger --> Advice: filtered
+                deactivate Logger
+            else durationMs >= minDuration
+                Logger -> Record: toJson()
+                activate Record
+                Record -> Record: Generate JSON string
+                Record --> Logger: jsonLine
+                deactivate Record
+                
+                Logger -> Config: LOG_FILE
+                activate Config
+                Config --> Logger: logFilePath
+                deactivate Config
+                
+                alt LOG_FILE is set
+                    Logger -> Exporter: submit(jsonLine)
+                    activate Exporter
+                    Exporter -> Exporter: queue.offer(jsonLine)
+                    alt Queue full
+                        Exporter -> Exporter: Increment droppedOffers
+                        Exporter --> Logger: dropped
+                    else Queue has space
+                        Exporter --> Logger: queued
+                    end
+                    deactivate Exporter
+                else LOG_FILE not set
+                    Logger -> Logger: System.out.println(jsonLine)
+                end
+                Logger --> Advice: logged
+                deactivate Logger
+            end
+            Advice --> App: done
+            deactivate Advice
+        end
+    end
+end
+
+@enduml
+
+' ==========================================
+' Scenario 3: Async Export Flow
+' ==========================================
+@startuml Async_Export
+title Async Export Sequence
+
+participant "Application Thread" as AppThread
+participant "AsyncExporter" as Exporter
+participant "Queue" as Queue
+participant "Background Thread" as BgThread
+participant "Log File" as LogFile
+
+== Record Submission ==
+AppThread -> Exporter: submit(jsonLine)
+activate Exporter
+Exporter -> Queue: offer(jsonLine)
+activate Queue
+alt Queue has capacity
+    Queue --> Exporter: true (queued)
+else Queue is full
+    Queue --> Exporter: false (full)
+    Exporter -> Exporter: Increment droppedOffers
+end
+deactivate Queue
+Exporter --> AppThread: done (non-blocking)
+deactivate Exporter
+
+== Background Processing ==
+loop Continuously
+    BgThread -> Queue: take()
+    activate Queue
+    Queue --> BgThread: jsonLine (blocks until available)
+    deactivate Queue
+    activate BgThread
+    BgThread -> LogFile: write(jsonLine + "\n")
+    activate LogFile
+    LogFile -> LogFile: Append to file
+    LogFile --> BgThread: written
+    deactivate LogFile
+    BgThread -> BgThread: Increment linesWritten
+    BgThread -> LogFile: flush()
+    activate LogFile
+    LogFile --> BgThread: flushed
+    deactivate LogFile
+    deactivate BgThread
+end
+
+== Shutdown ==
+note over BgThread, LogFile
+  Shutdown hook triggered
+  on application exit
+end note
+
+BgThread -> Queue: poll() (all remaining)
+activate Queue
+loop Until queue empty
+    Queue --> BgThread: jsonLine or null
+    alt jsonLine != null
+        BgThread -> LogFile: write(jsonLine + "\n")
+        activate LogFile
+        LogFile --> BgThread: written
+        deactivate LogFile
+    end
+end
+deactivate Queue
+BgThread -> LogFile: flush()
+activate LogFile
+LogFile --> BgThread: flushed
+deactivate LogFile
+
+@enduml
+
+' ==========================================
+' Scenario 4: Dashboard Data Processing
+' ==========================================
+@startuml Dashboard_Processing
+title Dashboard Data Processing Sequence
+
+participant "User" as User
+participant "Streamlit" as Streamlit
+participant "Tailer" as Tailer
+participant "Log File" as LogFile
+participant "Record" as Record
+participant "DataFrame" as DataFrame
+participant "KPICalculator" as KPI
+participant "AnomalyDetector" as Detector
+participant "Classifier" as Classifier
+participant "Visualization" as Viz
+
+== Initialization ==
+User -> Streamlit: Start dashboard
+activate Streamlit
+Streamlit -> Tailer: __init__(logPath, max_rows)
+activate Tailer
+Tailer -> LogFile: open(path, "r")
+activate LogFile
+LogFile --> Tailer: file handle
+deactivate LogFile
+Tailer -> Tailer: seek(0, SEEK_END)
+Tailer --> Streamlit: tailer ready
+deactivate Tailer
+
+== Data Polling Loop ==
+loop Every refresh_sec seconds
+    Streamlit -> Tailer: poll(max_read=1000)
+    activate Tailer
+    Tailer -> LogFile: readline()
+    activate LogFile
+    loop For each new line
+        LogFile --> Tailer: line
+        Tailer -> Record: from_json(line)
+        activate Record
+        alt Valid JSON
+            Record -> Record: Parse JSON fields
+            Record --> Tailer: Record object
+        else Invalid JSON
+            Record --> Tailer: None (skip)
+        end
+        deactivate Record
+        
+        alt Record is valid
+            Tailer -> Tailer: buffer.append(record)
+            note right of Tailer
+              Deque automatically
+              manages max_rows limit
+            end note
+        end
+    end
+    LogFile --> Tailer: no more lines
+    deactivate LogFile
+    Tailer --> Streamlit: count of new records
+    deactivate Tailer
+    
+    == Convert to DataFrame ==
+    Streamlit -> Tailer: to_dataframe()
+    activate Tailer
+    Tailer -> Tailer: Convert buffer to list
+    Tailer -> DataFrame: DataFrame(rows)
+    activate DataFrame
+    DataFrame -> DataFrame: Parse timestamps
+    DataFrame --> Tailer: df
+    deactivate DataFrame
+    Tailer --> Streamlit: df
+    deactivate Tailer
+    
+    == Calculate KPIs ==
+    Streamlit -> KPI: compute_kpis(df)
+    activate KPI
+    KPI -> DataFrame: len(df), df["exc"].sum()
+    activate DataFrame
+    DataFrame --> KPI: calls, errors
+    deactivate DataFrame
+    KPI -> DataFrame: df["durMs"].mean(), percentile()
+    activate DataFrame
+    DataFrame --> KPI: avg, p50, p95, p99, max
+    deactivate DataFrame
+    KPI --> Streamlit: kpi_dict
+    deactivate KPI
+    
+    Streamlit -> Viz: Display KPIs
+    activate Viz
+    Viz --> User: Metrics displayed
+    deactivate Viz
+    
+    == Anomaly Detection ==
+    Streamlit -> Detector: detect_anomalies_zscore(df, fn, window, z_thresh)
+    activate Detector
+    Detector -> DataFrame: Filter by function name
+    activate DataFrame
+    DataFrame --> Detector: function_df
+    deactivate DataFrame
+    Detector -> Detector: Calculate rolling mean/std
+    Detector -> Detector: Calculate z-scores
+    Detector -> Detector: Flag anomalies (|z| >= threshold)
+    Detector --> Streamlit: anomaly_df
+    deactivate Detector
+    
+    Streamlit -> Classifier: classify_anomaly_type(anomaly_row, historical, fn)
+    activate Classifier
+    Classifier -> DataFrame: Get historical data
+    activate DataFrame
+    DataFrame --> Classifier: historical_df
+    deactivate DataFrame
+    Classifier -> Classifier: Calculate percentiles
+    Classifier -> Classifier: Determine anomaly type
+    Classifier --> Streamlit: anomaly_type
+    deactivate Classifier
+    
+    Streamlit -> Viz: Display anomalies
+    activate Viz
+    Viz --> User: Anomaly charts and table
+    deactivate Viz
+    
+    == Leaderboard ==
+    Streamlit -> KPI: leaderboard(df, limit=20)
+    activate KPI
+    KPI -> DataFrame: groupby("fn").agg(...)
+    activate DataFrame
+    DataFrame --> KPI: grouped_df
+    deactivate DataFrame
+    KPI -> KPI: Sort by P95, head(limit)
+    KPI --> Streamlit: leaderboard_df
+    deactivate KPI
+    
+    Streamlit -> Viz: Display leaderboard
+    activate Viz
+    Viz --> User: Function performance table
+    deactivate Viz
+end
+
+@enduml
+
+' ==========================================
+' Scenario 5: AI Analysis Flow
+' ==========================================
+@startuml AI_Analysis
+title AI-Powered Analysis Sequence
+
+participant "User" as User
+participant "Streamlit" as Streamlit
+participant "AIAnalyzer" as AI
+participant "DataFrame" as DataFrame
+participant "OpenAI API" as OpenAI
+
+User -> Streamlit: Click "Analyze with AI"
+activate Streamlit
+
+Streamlit -> Streamlit: Get anomalies from DataFrame
+activate DataFrame
+DataFrame --> Streamlit: anomalies_df
+deactivate DataFrame
+
+Streamlit -> Streamlit: Prepare summary data
+Streamlit -> Streamlit: Get top 10 anomalies
+
+Streamlit -> AI: analyze_anomalies_with_ai(anomalies_df, api_key, model)
+activate AI
+
+AI -> AI: Prepare summary
+note right of AI
+  - Total anomalies
+  - Functions affected
+  - Average/max duration
+  - Error count
+  - Time range
+end note
+
+AI -> AI: Format top anomalies as JSON
+
+AI -> OpenAI: chat.completions.create()
+activate OpenAI
+note right of OpenAI
+  Model: gpt-4o-mini
+  Prompt: APM analysis request
+  with anomaly summary
+end note
+
+OpenAI -> OpenAI: Process request
+OpenAI -> OpenAI: Generate analysis
+
+OpenAI --> AI: response (JSON)
+deactivate OpenAI
+
+AI -> AI: Parse JSON response
+alt Valid JSON
+    AI -> AI: Extract fields
+    note right of AI
+      - root_cause
+      - severity
+      - recommendations
+      - patterns
+      - risk_assessment
+    end note
+else Invalid JSON
+    AI -> AI: Return raw text
+end
+
+AI --> Streamlit: analysis_dict
+deactivate AI
+
+Streamlit -> Streamlit: Display analysis
+Streamlit -> Streamlit: Show root cause
+Streamlit -> Streamlit: Show severity
+Streamlit -> Streamlit: Show recommendations
+Streamlit -> Streamlit: Show patterns
+Streamlit -> Streamlit: Show risk assessment
+
+Streamlit --> User: AI insights displayed
+deactivate Streamlit
+
+@enduml
+
+' ==========================================
+' Scenario 6: Complete Flow (Simplified)
+' ==========================================
+@startuml Complete_Flow
+title Complete System Flow (Simplified)
+
+participant "Java App" as App
+participant "Agent" as Agent
+participant "Log File" as Log
+participant "Dashboard" as Dash
+participant "User" as User
+
+== Setup Phase ==
+App -> Agent: Start with -javaagent
+activate Agent
+Agent -> Agent: Initialize
+Agent -> Log: Create log file
+deactivate Agent
+
+== Monitoring Phase ==
+loop For each method call
+    App -> Agent: Method call intercepted
+    activate Agent
+    Agent -> Agent: Capture metrics
+    Agent -> Log: Write JSONL record
+    deactivate Agent
+end
+
+== Analysis Phase ==
+loop Every refresh interval
+    Dash -> Log: Tail log file
+    activate Log
+    Log --> Dash: New records
+    deactivate Log
+    
+    Dash -> Dash: Parse & process
+    Dash -> Dash: Detect anomalies
+    Dash -> Dash: Calculate KPIs
+    Dash -> User: Display dashboard
+end
+
+== AI Analysis ==
+User -> Dash: Request AI analysis
+activate Dash
+Dash -> Dash: Prepare anomaly data
+Dash -> Dash: Call OpenAI API
+Dash -> User: Display insights
+deactivate Dash
+
+@enduml
+
+@enduml
+
+
+

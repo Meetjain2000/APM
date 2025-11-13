@@ -1,0 +1,218 @@
+@startuml Use Case Diagram - AI-Enhanced APM System
+
+title Use Case Diagram - AI-Enhanced Application Performance Monitoring System
+
+skinparam usecase {
+    BackgroundColor LightBlue
+    BorderColor DarkBlue
+}
+
+skinparam actor {
+    BackgroundColor LightGreen
+    BorderColor DarkGreen
+}
+
+skinparam package {
+    BackgroundColor LightYellow
+    BorderColor DarkOrange
+}
+
+' Actors
+actor "Developer/Admin" as Developer #LightGreen
+actor "System Administrator" as Admin #LightCyan
+actor "Java Application" as JavaApp #LightBlue
+actor "OpenAI API" as OpenAI #LightYellow
+
+' System Boundary
+rectangle "AI-Enhanced APM System" as System {
+
+    ' Performance Monitoring Package
+    package "Performance Monitoring" #LightSalmon {
+        usecase "Monitor Application\nPerformance" as UC1
+        usecase "View Real-time\nMetrics" as UC2
+        usecase "View Performance\nKPIs" as UC3
+        usecase "View Function\nLeaderboard" as UC4
+        usecase "View Function\nDetails" as UC5
+        usecase "View Performance\nTimeline" as UC6
+        usecase "View Latency\nDistribution" as UC7
+    }
+
+    ' Anomaly Detection Package
+    package "Anomaly Detection" #LightPink {
+        usecase "Detect Anomalies\n(Z-Score)" as UC8
+        usecase "Detect Anomalies\n(Percentile)" as UC9
+        usecase "Detect Anomalies\n(IQR)" as UC10
+        usecase "Detect Anomalies\n(MAD)" as UC11
+        usecase "Classify Anomaly\nTypes" as UC12
+        usecase "View Anomaly\nDetails" as UC13
+        usecase "View Anomaly\nDistribution" as UC14
+        usecase "Adjust Detection\nThresholds" as UC15
+    }
+
+    ' Trace Analysis Package
+    package "Trace Analysis" #LightCyan {
+        usecase "View Call Traces" as UC16
+        usecase "Explore Call\nHierarchy" as UC17
+        usecase "View Call Tree\nVisualization" as UC18
+        usecase "Filter Traces by\nRoot Call" as UC19
+    }
+
+    ' AI Analysis Package
+    package "AI Analysis" #LightYellow {
+        usecase "Get AI-Powered\nInsights" as UC20
+        usecase "Root Cause\nAnalysis" as UC21
+        usecase "Get Recommendations" as UC22
+        usecase "Severity Assessment" as UC23
+        usecase "Pattern Detection" as UC24
+    }
+
+    ' Configuration Package
+    package "Configuration" #LightGray {
+        usecase "Configure Agent\nSettings" as UC25
+        usecase "Set Sampling Rate" as UC26
+        usecase "Set Min Duration\nThreshold" as UC27
+        usecase "Set Max Call Depth" as UC28
+        usecase "Configure Package\nFilter" as UC29
+        usecase "Set Log File Path" as UC30
+    }
+
+    ' Data Collection Package
+    package "Data Collection" #LightGreen {
+        usecase "Capture Method\nCalls" as UC31
+        usecase "Track Execution\nTime" as UC32
+        usecase "Capture Exceptions" as UC33
+        usecase "Track Call Hierarchy" as UC34
+        usecase "Filter Short Calls" as UC35
+        usecase "Sample Method Calls" as UC36
+        usecase "Export Performance\nData" as UC37
+    }
+
+    ' Error Handling Package
+    package "Error Handling" #LightCoral {
+        usecase "View Error Details" as UC38
+        usecase "View Error Rate" as UC39
+        usecase "View Exception\nTypes" as UC40
+        usecase "Track Error Patterns" as UC41
+    }
+}
+
+' Developer/Admin Use Cases
+Developer --> UC1
+Developer --> UC2
+Developer --> UC3
+Developer --> UC4
+Developer --> UC5
+Developer --> UC6
+Developer --> UC7
+Developer --> UC8
+Developer --> UC9
+Developer --> UC10
+Developer --> UC11
+Developer --> UC12
+Developer --> UC13
+Developer --> UC14
+Developer --> UC15
+Developer --> UC16
+Developer --> UC17
+Developer --> UC18
+Developer --> UC19
+Developer --> UC20
+Developer --> UC21
+Developer --> UC22
+Developer --> UC23
+Developer --> UC24
+Developer --> UC38
+Developer --> UC39
+Developer --> UC40
+Developer --> UC41
+
+' System Administrator Use Cases
+Admin --> UC25
+Admin --> UC26
+Admin --> UC27
+Admin --> UC28
+Admin --> UC29
+Admin --> UC30
+
+' Java Application Use Cases (passive)
+JavaApp --> UC31
+JavaApp --> UC32
+JavaApp --> UC33
+JavaApp --> UC34
+JavaApp --> UC35
+JavaApp --> UC36
+JavaApp --> UC37
+
+' OpenAI API Use Cases (passive)
+OpenAI --> UC20
+OpenAI --> UC21
+OpenAI --> UC22
+OpenAI --> UC23
+OpenAI --> UC24
+
+' Relationships between use cases
+UC1 ..> UC2 : <<include>>
+UC1 ..> UC3 : <<include>>
+UC1 ..> UC8 : <<include>>
+UC1 ..> UC16 : <<include>>
+
+UC8 ..> UC12 : <<include>>
+UC9 ..> UC12 : <<include>>
+UC10 ..> UC12 : <<include>>
+UC11 ..> UC12 : <<include>>
+
+UC12 ..> UC13 : <<include>>
+UC12 ..> UC14 : <<include>>
+
+UC20 ..> UC21 : <<include>>
+UC20 ..> UC22 : <<include>>
+UC20 ..> UC23 : <<include>>
+UC20 ..> UC24 : <<include>>
+
+UC16 ..> UC17 : <<include>>
+UC17 ..> UC18 : <<include>>
+
+UC31 ..> UC32 : <<include>>
+UC31 ..> UC33 : <<include>>
+UC31 ..> UC34 : <<include>>
+
+UC25 ..> UC26 : <<extend>>
+UC25 ..> UC27 : <<extend>>
+UC25 ..> UC28 : <<extend>>
+UC25 ..> UC29 : <<extend>>
+UC25 ..> UC30 : <<extend>>
+
+UC15 ..> UC8 : <<extend>>
+UC15 ..> UC9 : <<extend>>
+UC15 ..> UC10 : <<extend>>
+UC15 ..> UC11 : <<extend>>
+
+' Notes
+note right of UC1
+  **Primary Use Case**
+  Monitors application performance
+  in real-time
+end note
+
+note right of UC20
+  **AI Integration**
+  Requires OpenAI API key
+  Provides intelligent insights
+end note
+
+note right of UC25
+  **Configuration**
+  Set via agent arguments
+  or configuration file
+end note
+
+note right of UC31
+  **Automatic**
+  Triggered by method calls
+  in target application
+end note
+
+@enduml
+
+
+

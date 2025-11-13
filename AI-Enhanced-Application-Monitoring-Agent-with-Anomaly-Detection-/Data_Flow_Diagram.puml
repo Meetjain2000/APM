@@ -1,0 +1,142 @@
+@startuml Data Flow Diagram - AI-Enhanced APM System
+
+!define RECTANGLE class
+
+title Data Flow Diagram - AI-Enhanced Application Performance Monitoring System
+
+skinparam componentStyle rectangle
+skinparam defaultFontSize 12
+skinparam linetype ortho
+
+' External Entities
+rectangle "Java Application\n(Target App)" as App #LightBlue
+rectangle "User\n(Developer/Admin)" as User #LightGreen
+rectangle "OpenAI API" as OpenAI #LightYellow
+
+' APM Agent Components
+package "APM Java Agent" #LightCyan {
+    rectangle "BasicAgent\n(Agent Entry Point)" as BasicAgent
+    rectangle "Byte Buddy\n(Instrumentation)" as ByteBuddy
+    rectangle "MethodAdvice\n(Interception)" as MethodAdvice
+    rectangle "CallContext\n(Thread-Local Stack)" as CallContext
+    rectangle "FunctionCallRecord\n(Data Structure)" as FunctionRecord
+    rectangle "FunctionLogger\n(Logging Logic)" as FunctionLogger
+    rectangle "AsyncExporter\n(Async Writer)" as AsyncExporter
+    rectangle "Config\n(Configuration)" as Config
+}
+
+' Data Store
+database "Log File\n(apm.jsonl)" as LogFile #LightPink
+
+' Dashboard Components
+package "Python Dashboard" #LightSalmon {
+    rectangle "Tailer\n(File Reader)" as Tailer
+    rectangle "Record Parser\n(JSON Parser)" as Parser
+    rectangle "DataFrame Manager\n(Pandas)" as DataFrame
+    rectangle "KPI Calculator\n(Metrics)" as KPI
+    rectangle "Anomaly Detector\n(Z-Score/Percentile/IQR/MAD)" as AnomalyDetector
+    rectangle "Anomaly Classifier\n(Type Classification)" as Classifier
+    rectangle "Trace Builder\n(Call Hierarchy)" as TraceBuilder
+    rectangle "AI Analyzer\n(OpenAI Integration)" as AIAnalyzer
+    rectangle "Visualization\n(Plotly/Charts)" as Visualization
+}
+
+' Data Flows - Application to Agent
+App --> BasicAgent : "1. Application Start\n(-javaagent)"
+BasicAgent --> Config : "2. Load Configuration\n(agentArgs)"
+Config --> ByteBuddy : "3. Setup Instrumentation"
+ByteBuddy --> MethodAdvice : "4. Inject Advice\n(Bytecode)"
+
+' Data Flows - Method Execution
+App --> MethodAdvice : "5. Method Call\n(Intercepted)"
+MethodAdvice --> CallContext : "6. Enter Method\n(OnMethodEnter)"
+CallContext --> FunctionRecord : "7. Create Record\n(callId, parentId, startTime)"
+FunctionRecord --> CallContext : "8. Store in Stack\n(Thread-Local)"
+
+' Method Exit Flow
+App --> MethodAdvice : "9. Method Exit\n(OnMethodExit)"
+MethodAdvice --> CallContext : "10. Exit Method\n(Calculate Duration)"
+CallContext --> FunctionRecord : "11. Mark Completion\n(duration, exception)"
+FunctionRecord --> FunctionLogger : "12. Submit Record\n(JSON Format)"
+
+' Filtering and Export
+FunctionLogger --> FunctionLogger : "13. Filter Short Calls\n(< minDuration)"
+FunctionLogger --> AsyncExporter : "14. Submit to Queue\n(JSON String)"
+AsyncExporter --> LogFile : "15. Write to File\n(Asynchronous)\n(JSONL Format)"
+
+' Dashboard Data Flow - File Reading
+LogFile --> Tailer : "16. Tail Log File\n(Read New Lines)"
+Tailer --> Parser : "17. Parse JSON Lines\n(Record.from_json)"
+Parser --> DataFrame : "18. Convert to DataFrame\n(Pandas)"
+DataFrame --> DataFrame : "19. Buffer Management\n(Max 200K records)"
+
+' Dashboard Processing - KPIs
+DataFrame --> KPI : "20. Calculate KPIs\n(Total Calls, Errors, P50/P95/P99)"
+KPI --> Visualization : "21. Display Metrics\n(Streamlit UI)"
+
+' Dashboard Processing - Anomaly Detection
+DataFrame --> AnomalyDetector : "22. Detect Anomalies\n(Z-Score/Percentile/IQR/MAD)"
+AnomalyDetector --> Classifier : "23. Classify Anomaly Type\n(Spike/Degradation/Error)"
+Classifier --> Visualization : "24. Display Anomalies\n(Charts & Tables)"
+
+' Dashboard Processing - Traces
+DataFrame --> TraceBuilder : "25. Build Call Graph\n(parentId → callId)"
+TraceBuilder --> Visualization : "26. Display Trace Tree\n(Hierarchical View)"
+
+' Dashboard Processing - AI Analysis
+DataFrame --> AIAnalyzer : "27. Prepare Anomaly Data\n(Summary & Top Anomalies)"
+AIAnalyzer --> OpenAI : "28. Send to OpenAI API\n(GPT-4o-mini/GPT-4o)"
+OpenAI --> AIAnalyzer : "29. Receive Analysis\n(Root Cause, Recommendations)"
+AIAnalyzer --> Visualization : "30. Display AI Insights\n(Analysis Results)"
+
+' User Interactions
+User --> Visualization : "31. View Dashboard\n(Real-time Updates)"
+User --> Config : "32. Configure Agent\n(Agent Arguments)"
+User --> AnomalyDetector : "33. Adjust Thresholds\n(Sidebar Controls)"
+
+' Configuration Flow
+Config --> MethodAdvice : "34. Sampling Decision\n(shouldSample)"
+Config --> CallContext : "35. Max Depth Check\n(MAX_DEPTH)"
+Config --> FunctionLogger : "36. Min Duration Filter\n(MIN_DURATION)"
+Config --> AsyncExporter : "37. Log File Path\n(LOG_FILE)"
+
+' Background Processes
+AsyncExporter --> AsyncExporter : "38. Background Thread\n(Queue Consumer)"
+AsyncExporter --> AsyncExporter : "39. Shutdown Hook\n(Flush Queue)"
+
+' Data Flow Labels
+note right of LogFile
+  **Data Format (JSONL):**
+  {
+    "callId": 12345,
+    "parentId": 12344,
+    "fn": "org.example.method",
+    "ts": 1704067200000,
+    "durMs": 245,
+    "exc": false,
+    "threadId": 1,
+    "depth": 2
+  }
+end note
+
+note right of AnomalyDetector
+  **Detection Methods:**
+  - Z-Score (rolling mean/std)
+  - Percentile (P95 threshold)
+  - IQR (Interquartile Range)
+  - MAD (Median Absolute Deviation)
+end note
+
+note right of AIAnalyzer
+  **AI Analysis:**
+  - Root Cause Analysis
+  - Severity Assessment
+  - Recommendations
+  - Pattern Detection
+  - Risk Assessment
+end note
+
+@enduml
+
+
+

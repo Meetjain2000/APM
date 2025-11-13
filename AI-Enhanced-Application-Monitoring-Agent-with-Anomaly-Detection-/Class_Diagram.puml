@@ -1,0 +1,264 @@
+@startuml Class Diagram - AI-Enhanced APM System
+
+title Class Diagram - AI-Enhanced Application Performance Monitoring System
+
+skinparam classAttributeIconSize 0
+skinparam defaultFontSize 11
+
+' Java Agent Package
+package "com.apm.agent" #LightCyan {
+    
+    class BasicAgent {
+        + {static} premain(agentArgs: String, inst: Instrumentation): void
+        - {static} loadPackages(packagesPath: String): List<String>
+    }
+    
+    class MethodAdvice {
+        + {static} onEnter(method: Method): long
+        + {static} onExit(method: Method, callId: long, throwable: Throwable): void
+    }
+    
+    class CallContext {
+        - {static} callStack: ThreadLocal<Stack<FunctionCallRecord>>
+        + {static} enter(functionName: String): FunctionCallRecord
+        + {static} exit(throwable: Throwable): void
+        + {static} getDepth(): int
+    }
+    
+    class FunctionCallRecord {
+        - {static} ID_GENERATOR: AtomicLong
+        - callId: long
+        - parentCallId: long
+        - functionName: String
+        - startNanos: long
+        - startEpochMs: long
+        - endNanos: long
+        - durationMs: long
+        - threadId: long
+        - threadName: String
+        - depth: int
+        - completed: boolean
+        - exceptionThrown: boolean
+        - exceptionType: String
+        - exceptionMessage: String
+        + FunctionCallRecord(parentCallId, functionName, depth, threadId, threadName)
+        + getCallId(): long
+        + getParentCallId(): long
+        + getFunctionName(): String
+        + getDurationMs(): long
+        + isExceptionThrown(): boolean
+        + getDepth(): int
+        + getStartEpochMs(): long
+        + getThreadId(): long
+        + getThreadName(): String
+        + markCompletion(throwable: Throwable): void
+        + toJson(): String
+        - {static} escape(s: String): String
+        + toString(): String
+    }
+    
+    class FunctionLogger {
+        - {static} shortCallCounter: ConcurrentHashMap<String, AtomicInteger>
+        - {static} maxDepthCounter: ConcurrentHashMap<String, AtomicInteger>
+        + {static} log(record: FunctionCallRecord): void
+        + {static} incrementShortCallCounter(fn: String): void
+        + {static} incrementMaxDepthCounter(fn: String): void
+        + {static} reportMetrics(): void
+    }
+    
+    class AsyncExporter {
+        - {static} queue: LinkedBlockingQueue<String>
+        - {static} started: boolean
+        - {static} linesWritten: long
+        - {static} droppedOffers: long
+        - {static} lastError: String
+        + {static} startIfNeeded(): void
+        + {static} submit(jsonLine: String): void
+    }
+    
+    class Config {
+        + {static} MIN_FUNCTION_COLLECTION_DURATION_MS: int
+        + {static} MAX_DEPTH: int
+        + {static} SAMPLING: double
+        + {static} packagesPath: String
+        + {static} DEBUG_ENTRY_EXIT: boolean
+        + {static} LOG_FILE: String
+        + {static} shouldSkipShortCalls(): boolean
+        + {static} shouldSample(): boolean
+        + {static} loadFromAgentArgs(agentArgs: String): void
+        - {static} parseKv(s: String): Map<String, String>
+    }
+    
+    class Metrics {
+        - {static} maxDepthCounter: ConcurrentHashMap<String, AtomicInteger>
+        + {static} incrementMaxDepthCounter(functionName: String): void
+        + {static} reportMetrics(): void
+    }
+    
+    class MetricsExporter {
+        + {static} export(metricName: String, value: long): void
+    }
+}
+
+' Python Dashboard Package
+package "dashboard" #LightSalmon {
+    
+    class Record {
+        + callId: int
+        + parentId: int
+        + fn: str
+        + ts: int
+        + durMs: int
+        + exc: bool
+        + depth: int
+        + threadId: Optional[int]
+        + thread: Optional[str]
+        + excType: Optional[str]
+        + excMsg: Optional[str]
+        + {static} from_json(line: str): Optional[Record]
+    }
+    
+    class Tailer {
+        - path: str
+        - max_rows: int
+        - buffer: deque[Record]
+        - file: TextIO
+        + __init__(path: str, max_rows: int)
+        - _open(): void
+        + poll(max_read: int): int
+        + to_dataframe(): pd.DataFrame
+    }
+    
+    class AnomalyDetector {
+        + {static} detect_anomalies_zscore(df, fn, window, z_thresh): pd.DataFrame
+        + {static} detect_anomalies_percentile(df, fn, percentile): pd.DataFrame
+        + {static} detect_anomalies_iqr(df, fn, multiplier): pd.DataFrame
+        + {static} detect_anomalies_mad(df, fn, threshold): pd.DataFrame
+        + {static} classify_anomaly_type(anomaly_row, historical, fn): str
+    }
+    
+    class AIAnalyzer {
+        + {static} analyze_anomalies_with_ai(anomalies_df, api_key, model): Dict
+    }
+    
+    class KPICalculator {
+        + {static} compute_kpis(df): Dict[str, Optional[float]]
+        + {static} leaderboard(df, limit): pd.DataFrame
+    }
+    
+    class TraceBuilder {
+        + {static} build_trace(df, root_max): Dict[int, List[int]]
+    }
+    
+    class DataAggregator {
+        + {static} aggregate_data(df, interval_seconds): pd.DataFrame
+    }
+}
+
+' External Dependencies
+package "External Libraries" #LightGray {
+    class AgentBuilder {
+        <<external>>
+    }
+    
+    class Instrumentation {
+        <<external>>
+    }
+    
+    class ThreadLocal {
+        <<external>>
+    }
+    
+    class LinkedBlockingQueue {
+        <<external>>
+    }
+    
+    class Streamlit {
+        <<external>>
+    }
+    
+    class Pandas {
+        <<external>>
+    }
+    
+    class OpenAI {
+        <<external>>
+    }
+}
+
+' Relationships
+BasicAgent --> Config : uses
+BasicAgent --> AsyncExporter : uses
+BasicAgent --> AgentBuilder : uses
+BasicAgent --> Instrumentation : uses
+
+MethodAdvice --> Config : uses
+MethodAdvice --> CallContext : uses
+MethodAdvice --> FunctionLogger : uses
+
+CallContext --> FunctionCallRecord : creates/manages
+CallContext --> ThreadLocal : uses
+
+FunctionCallRecord --> AtomicLong : uses
+
+FunctionLogger --> Config : uses
+FunctionLogger --> AsyncExporter : uses
+FunctionLogger --> FunctionCallRecord : processes
+FunctionLogger --> ConcurrentHashMap : uses
+
+AsyncExporter --> Config : uses
+AsyncExporter --> LinkedBlockingQueue : uses
+
+Tailer --> Record : uses
+Tailer --> Pandas : uses
+
+Record ..> FunctionCallRecord : <<maps to>>
+
+AnomalyDetector --> Pandas : uses
+AnomalyDetector --> Record : processes
+
+AIAnalyzer --> OpenAI : uses
+AIAnalyzer --> Pandas : uses
+
+KPICalculator --> Pandas : uses
+
+TraceBuilder --> Pandas : uses
+
+DataAggregator --> Pandas : uses
+
+' Notes
+note right of FunctionCallRecord
+  **Core Data Structure**
+  Stores method call metadata:
+  - Timing information
+  - Exception details
+  - Call hierarchy
+  - Thread information
+end note
+
+note right of CallContext
+  **Thread-Local Storage**
+  Maintains per-thread
+  call stack for hierarchy
+  tracking
+end note
+
+note right of AsyncExporter
+  **Asynchronous Export**
+  - Queue-based buffering
+  - Background thread
+  - Shutdown hook for flush
+  - Drop-on-full policy
+end note
+
+note right of Tailer
+  **File Tailing**
+  - Reads JSONL file
+  - Maintains buffer
+  - Converts to DataFrame
+end note
+
+@enduml
+
+
+
